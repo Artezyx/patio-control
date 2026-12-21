@@ -1,0 +1,11 @@
+<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Patio Control · Acceso</title><link rel="stylesheet" href="/static/style.css">
+<body class="login"><section><small>CONTROL LOGÍSTICO</small><h1>Patio Control</h1>
+<h2>{{'Configurar jefatura' if first else 'Iniciar sesión'}}</h2>
+{% for m in get_flashed_messages() %}<p class="error">{{m}}</p>{% endfor %}
+<form method="post"><input type="hidden" name="token" value="{{session.token}}">
+<label>Usuario<input name="name" required maxlength="32" autocomplete="username"></label>
+<label>Contraseña<input name="password" type="password" minlength="12" maxlength="128" required autocomplete="{{'new-password' if first else 'current-password'}}"></label>
+{% if first %}<span>Mínimo 12 caracteres. Guarda tu contraseña.</span>
+<label><span><input type="checkbox" name="load" checked> Cargar inventario y pedidos iniciales</span></label>{% endif %}
+<button>{{'Crear cuenta y entrar' if first else 'Entrar'}}</button></form></section></body></html>

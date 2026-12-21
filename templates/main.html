@@ -1,0 +1,57 @@
+<!doctype html><html lang="es-MX"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{{pages[page]}} · Patio Control</title><link rel="stylesheet" href="/static/style.css"><script defer src="/static/ui.js"></script>
+{% macro hidden(k,v) %}<input type="hidden" name="{{k}}" value="{{v}}">{% endmacro %}
+{% macro form(action,button) %}<form method="post" action="/do/{{action}}">{{hidden('token',session.token)}}{{hidden('page',page)}}{{caller()}}<button>{{button}}</button></form>{% endmacro %}
+{% macro field(k,title,type='text',minimum=1,value='') %}<label>{{title}}<input name="{{k}}" type="{{type}}" value="{{value}}" {% if type=='number' %}min="{{minimum}}" max="1000000"{% endif %} required maxlength="250"></label>{% endmacro %}
+{% macro sku() %}<label>Producto<select name="sku" required>{% for i in items %}<option value="{{i.sku}}">{{i.sku}} · {{i.name}}</option>{% endfor %}</select></label>{% endmacro %}
+{% macro table(head) %}<div class="scroll"><table><thead><tr>{% for h in head.split('|') %}<th>{{h}}</th>{% endfor %}</tr></thead><tbody>{{caller()}}</tbody></table></div>{% endmacro %}
+{% macro percent(n,d) %}{{'%.1f'|format(n*100/d) ~ '%' if d else '—'}}{% endmacro %}
+{% macro card(title,value,note) %}<article><span>{{title}}</span><b>{{value}}</b><span>{{note}}</span></article>{% endmacro %}
+<body><header><div><strong>▰ &nbsp; Patio Control</strong><form method="post" action="/logout">{{hidden('token',session.token)}}{{g.user.name}} · {{g.user.role}} <button>Salir</button></form></div>
+<nav>{% for p in pages %}{% if not loop.last or g.boss %}<a href="/{{loop.index0}}" class="{{'active' if page==loop.index0}}">{{p}}</a>{% endif %}{% endfor %}</nav></header>
+<main><div class="line"><div><small>CEDIS &nbsp; / &nbsp; {{day}}</small><h1>{{'Control de operaciones' if not page else pages[page]}}</h1></div>
+<div class="actions"><a class="btn" href="/events.csv">Movimientos CSV ↓</a><button id="print">Imprimir / PDF</button></div></div>
+{% for kind,m in get_flashed_messages(with_categories=true) %}<p class="{{kind}}">{{m}}</p>{% endfor %}
+{% if page==0 %}
+<div class="cards">{{card('Inventario físico','{:,}'.format(stats.units),'Piezas registradas')}}
+{{card('OTIF',percent(stats.good,stats.total),stats.good ~ ' de ' ~ stats.total ~ ' pedidos a tiempo y completos')}}
+{{card('Exactitud',percent(stats.same,stats.n),stats.same ~ ' de ' ~ stats.n ~ ' conteos sin diferencia')}}
+{{card('Mermas',stats.loss|money,'Pérdida acumulada · MXN')}}</div>
+<div class="split"><section><div class="line"><h2>Prioridades del turno</h2><small>SEGUIMIENTO</small></div>
+{% for title,n,link in [('Conteos por autorizar',stats.pending,2),('Lotes por recontar',counts|selectattr('state','eq','Recontar')|list|length,2),('Pedidos pendientes de entrega',orders|rejectattr('delivered')|list|length,3),('Andenes ocupados',yard|rejectattr('departure')|list|length,4),('Incidencias abiertas',stats.open_cases,5)] %}
+<a class="task" href="/{{link}}">{{title}}<b>{{n}} &nbsp; ↗</b></a>{% endfor %}</section>
+<section><div class="line"><h2>Consumo anual por SKU</h2><small>VALOR · ABC</small></div>
+{% for i in items[:6] %}<div class="chart"><b>{{i.grade}}</b>{{i.sku}}<progress max="100" value="{{i.share}}"></progress>{{i.share}}%</div>{% else %}Registra productos en Inventario.{% endfor %}</section></div>
+<section><h2>Caducidades · próximos 30 días y vencidos</h2>
+{% for s in stock if s.qty and s.expiry and s.expiry<=soon %}<a class="task" href="/1">{{s.name}} · {{s.lot}} · {{s.qty}} pzas. <b class="warn">{{'Vencido' if s.expiry<day else 'Vence'}} {{s.expiry}}</b></a>{% else %}Sin alertas.{% endfor %}</section>
+<p>OTIF incluye pedidos entregados y pedidos sin entregar cuya fecha compromiso ya pasó. Los indicadores son acumulados.</p>
+{% elif page==1 %}
+{% if g.boss %}<details><summary>Registrar producto</summary>{% call form('item','Crear SKU') %}{{field('sku','SKU')}}{{field('name','Producto')}}{{field('price','Costo unitario MXN')}}{{field('annual','Consumo anual en piezas','number',0)}}<label>Rotación<select name="policy"><option>PEPS</option><option>FEFO</option></select></label>{% endcall %}</details>{% endif %}
+<details><summary>Recibir lote</summary>{% call form('receive','Recibir') %}{{sku()}}{{field('lot','Lote único')}}{{field('bin','Ubicación')}}{{field('qty','Piezas','number')}}<label>Caducidad · obligatoria en FEFO<input name="expiry" type="date"></label>{% endcall %}</details>
+{% if g.boss %}<details><summary>Registrar merma</summary>{% call form('loss','Descontar merma') %}<label>Lote<select name="lot" required>{% for s in stock if s.qty %}<option value="{{s.lot}}">{{s.lot}} · {{s.qty}} pzas.</option>{% endfor %}</select></label>{{field('qty','Piezas','number')}}{{field('reason','Causa y referencia')}}{% endcall %}</details>{% endif %}
+<section><h2>Existencias y etiquetas</h2>{% call table('SKU|Producto|Lote|Ubicación|Ingreso|Caducidad|Piezas|Code 128') %}{% for r in stock %}<tr><td>{{r.sku}}</td><td>{{r.name}}</td><td>{{r.lot}}</td><td>{{r.bin}}</td><td>{{r.received}}</td><td class="{{'warn' if r.expiry and r.expiry<=soon}}">{{r.expiry or '—'}}</td><td>{{r.qty}}</td><td><button class="label" data-lot="{{r.lot}}" data-title="{{r.sku}} · {{r.name}} · {{r.bin}}">Etiqueta</button></td></tr>{% endfor %}{% endcall %}</section>
+<section><h2>Clasificación ABC por consumo anual</h2>{% call table('Clase|SKU|Producto|Política|Costo unitario|Piezas anuales|Valor anual|Participación') %}{% for r in items %}<tr><td>{{r.grade}}</td><td>{{r.sku}}</td><td>{{r.name}}</td><td>{{r.policy}}</td><td>{{r.cents|money}}</td><td>{{r.annual}}</td><td>{{r.value|money}}</td><td>{{r.share}}%</td></tr>{% endfor %}{% endcall %}</section>
+{% elif page==2 %}
+<section><h2>Conteo cíclico por lote</h2>{% call table('Lote|SKU|Ubicación|Captura física') %}{% for s in stock %}<tr><td>{{s.lot}}</td><td>{{s.sku}}</td><td>{{s.bin}}</td><td>{% call form('count','Registrar') %}{{hidden('lot',s.lot)}}{{hidden('rev',s.rev)}}{{field('qty','Piezas','number',0)}}{% endcall %}</td></tr>{% endfor %}{% endcall %}</section>
+<section><h2>Conciliación · exactitud {{percent(stats.same,stats.n)}}</h2>{% call table('Fecha|Lote|Responsable|Sistema|Físico|Diferencia|Estado|Autorización') %}{% for r in counts %}<tr><td>{{r.day}}</td><td>{{r.lot}}</td><td>{{r.operator}}</td><td>{{r.expected}}</td><td>{{r.actual}}</td><td>{{r.actual-r.expected}}</td><td>{{r.state}}</td><td>{% if r.state=='Revisión' and g.boss %}{% call form('approve','Ajustar saldo') %}{{hidden('id',r.id)}}{{field('reason','Motivo')}}{% endcall %}{% endif %}</td></tr>{% endfor %}{% endcall %}</section>
+{% elif page==3 %}
+<section><h2>Nuevo pedido</h2>{% call form('order','Crear pedido') %}{{field('folio','Folio')}}{{sku()}}{{field('qty','Piezas','number')}}{{field('due','Fecha compromiso','date',1,day)}}{% endcall %}</section>
+<section><h2>Preparación y entrega · OTIF {{percent(stats.good,stats.total)}}</h2><p>El surtido sugerido se recalcula al despachar. Confirma las piezas recibidas el día de la entrega.</p>
+{% call table('Pedido|SKU|Piezas|Compromiso|Surtido o entrega|Acción / OTIF') %}{% for r in orders %}<tr><td>{{r.folio}}</td><td>{{r.sku}}</td><td>{{r.demand}}</td><td>{{r.due}}</td><td>{{r.delivered or r.pick or 'En tránsito'}}</td><td>
+{% if r.delivered %}{{r.accepted}} aceptadas · {{'Cumple' if r.accepted==r.demand and r.delivered<=r.due else 'Fuera de objetivo'}}
+{% elif r.sent %}{% call form('deliver','Confirmar entrega') %}{{hidden('folio',r.folio)}}{{field('qty','Aceptadas','number',0)}}{% endcall %}
+{% elif r.pick!='Saldo insuficiente' %}{% call form('ship','Despachar') %}{{hidden('folio',r.folio)}}{% endcall %}{% endif %}</td></tr>{% endfor %}{% endcall %}</section>
+{% elif page==4 %}
+<section><h2>Ingreso de unidad</h2>{% call form('in','Registrar entrada') %}{{field('plate','Placa')}}{{field('carrier','Transportista')}}<label>Andén<select name="dock">{% for n in range(1,7) %}<option>{{n}}</option>{% endfor %}</select></label>{% endcall %}</section>
+<section><h2>Ocupación y salidas</h2>{% call table('Andén|Placa|Transportista|Entrada|Salida') %}{% for r in yard %}<tr><td>{{r.dock}}</td><td>{{r.plate}}</td><td>{{r.carrier}}</td><td>{{r.arrival}}</td><td>{% if r.departure %}{{r.departure}}{% else %}{% call form('out','Liberar andén') %}{{hidden('id',r.id)}}{% endcall %}{% endif %}</td></tr>{% endfor %}{% endcall %}</section>
+{% elif page==5 %}
+<section><h2>Abrir incidencia</h2>{% call form('issue','Registrar') %}{{field('problem','Incidencia y folio')}}{{field('owner','Responsable')}}{{field('due','Vencimiento','date')}}{% endcall %}</section>
+<section><h2>Seguimiento de acciones correctivas</h2>{% call table('Folio|Incidencia|Responsable|Vencimiento|Acción y cierre') %}{% for r in issues %}<tr><td>{{r.id}}</td><td>{{r.problem}}</td><td>{{r.owner}}</td><td class="{{'warn' if not r.closed and r.due<day}}">{{r.due}}</td><td>{% if r.closed %}{{r.correction}} · {{r.closed}}{% elif g.boss %}{% call form('close','Cerrar') %}{{hidden('id',r.id)}}{{field('correction','Acción aplicada')}}{% endcall %}{% else %}Abierta{% endif %}</td></tr>{% endfor %}{% endcall %}</section>
+{% elif page==6 %}
+<section><h2>Últimos 150 movimientos · merma acumulada {{stats.loss|money}}</h2>{% call table('Fecha|Usuario|Movimiento|Detalle|Piezas|Pérdida MXN') %}{% for r in events %}<tr><td>{{r.stamp}}</td><td>{{r.operator}}</td><td>{{r.kind}}</td><td>{{r.detail}}</td><td>{{r.units}}</td><td>{{r.loss|money}}</td></tr>{% else %}<tr><td colspan="6">Aún no se registran movimientos.</td></tr>{% endfor %}{% endcall %}</section>
+{% else %}
+<section><h2>Agregar usuario</h2>{% call form('user','Crear cuenta') %}{{field('name','Usuario')}}{{field('password','Contraseña · mínimo 12','password')}}<label>Perfil<select name="role"><option>Operación</option><option>Jefatura</option></select></label>{% endcall %}</section>
+<section><h2>Cuentas locales</h2>{% for r in users %}<div class="task">{{r.name}}<b>{{r.role}}</b></div>{% endfor %}</section>
+{% endif %}</main>
+<dialog id="tag"><h2></h2><img alt="Código de lote"><strong></strong><div class="actions"><button id="printTag">Imprimir</button><button id="cancel">Cerrar</button></div></dialog>
+</body></html>

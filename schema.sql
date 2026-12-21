@@ -1,0 +1,23 @@
+CREATE TABLE IF NOT EXISTS users(
+ name TEXT PRIMARY KEY, password TEXT NOT NULL, role TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS items(
+ sku TEXT PRIMARY KEY, name TEXT NOT NULL, cents INTEGER NOT NULL CHECK(cents>0),
+ annual INTEGER NOT NULL, policy TEXT NOT NULL CHECK(policy IN ('PEPS','FEFO')));
+CREATE TABLE IF NOT EXISTS stock(
+ lot TEXT PRIMARY KEY, sku TEXT REFERENCES items, bin TEXT, received TEXT, expiry TEXT,
+ qty INTEGER CHECK(qty>=0), rev INTEGER DEFAULT 0);
+CREATE TABLE IF NOT EXISTS counts(
+ id INTEGER PRIMARY KEY, lot TEXT REFERENCES stock, expected INTEGER, actual INTEGER,
+ rev INTEGER, state TEXT, operator TEXT, day TEXT);
+CREATE TABLE IF NOT EXISTS orders(
+ folio TEXT PRIMARY KEY, sku TEXT REFERENCES items, demand INTEGER CHECK(demand>0),
+ due TEXT, sent INTEGER DEFAULT 0, delivered TEXT, accepted INTEGER);
+CREATE TABLE IF NOT EXISTS yard(
+ id INTEGER PRIMARY KEY, plate TEXT, dock INTEGER, carrier TEXT, arrival TEXT, departure TEXT);
+CREATE UNIQUE INDEX IF NOT EXISTS busy ON yard(dock) WHERE departure IS NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS trucks ON yard(plate) WHERE departure IS NULL;
+CREATE TABLE IF NOT EXISTS issues(
+ id INTEGER PRIMARY KEY, problem TEXT, owner TEXT, due TEXT, correction TEXT, closed TEXT);
+CREATE TABLE IF NOT EXISTS events(
+ id INTEGER PRIMARY KEY, stamp TEXT, operator TEXT, kind TEXT, detail TEXT,
+ units INTEGER DEFAULT 0, loss INTEGER DEFAULT 0);
